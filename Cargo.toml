@@ -7,11 +7,14 @@ license = "Apache-2.0"
 [dependencies]
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+base64 = "0.23"
 bcrypt = "0.19.3"
 crc32fast = "1"
 form_urlencoded = "1"
 mlua = { version = "0.12", features = ["lua54", "vendored", "error-send"] }
 mlua-sys = { version = "0.14", features = ["lua54", "vendored"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+ring = "0.17"
 rmp-serde = "1.3"
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
