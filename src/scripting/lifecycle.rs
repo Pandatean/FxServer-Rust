@@ -205,7 +205,7 @@ impl ScriptRuntime {
                 )
                 .chain((!self.notifications.is_empty()).then_some(time))
                 .chain((!self.pending_builds.is_empty()).then_some(time + TICK))
-                .chain(self.registry.http.pending().then_some(time + TICK))
+                .chain(self.registry.http.pending().then_some(next_tick))
                 .chain(std::iter::once(idle_tick))
                 .chain(
                     crate::config::StartupState::read(&self.state)
