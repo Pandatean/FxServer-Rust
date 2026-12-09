@@ -1406,10 +1406,17 @@ Omitting the source or passing nil raised `Argument at index 0 was null.`
 The capture contains 25 return rows, four normalized diagnostics, and two
 markers. [Stock capture](../tests/fixtures/player-token-availability/stock.log)
 
-Rust still needs signed Cfx.re admission and storage scoped to the
-authenticated session before it can expose these bindings. A signed
-client with a nonempty token vector is required to verify token ordering,
-in-range lookup, and cleanup when that session ends.
+A signed FiveM client joined Windows FXServer 38781 on loopback with
+`sv_lan 0` and GTA V build 3889. A control admission request without a
+ticket was rejected. On both joins, name and hash count calls returned
+six. Index zero returned a nonempty string and matched between entry
+points. Indexes -1 and the count returned nil in the named call. The
+fixture recorded only counts and boolean comparisons.
+[Signed localhost capture](../tests/fixtures/signed-native-local/stock.log)
+
+Rust still needs signed Cfx.re admission and token storage scoped to the
+authenticated session. Full token ordering and post-disconnect cleanup
+remain unverified.
 
 Install the [probe resource](../tests/fixtures/player-token-availability/player_token_probe/)
 on Windows FXServer 38781. Bind TCP and UDP to the same loopback port,
@@ -1743,9 +1750,22 @@ In a separate loopback LAN test, two ENet peers joined Windows FXServer
 for the admitted target. `DoesPlayerExist` returned numeric 1 immediately,
 after 1.5 seconds before the hash call, and after another 1.2 seconds.
 The independent peer still saw the target in the HTTP player list.
-The default fixture tests LAN admission. The effects on a signed-in
-client and on subsequent admission remain unverified. The binding remains
-pending.
+The [signed localhost fixture](../tests/fixtures/signed-native-local/signed_native_probe)
+also ran on Windows FXServer 38781 with one authenticated FiveM client.
+The named and hash calls each returned false. The player was still
+present after each 1.6-second check. The client disconnected voluntarily
+and the server admitted it again. The fixture establishes the observed
+local behavior. A positive ban scenario remains unverified, so the
+binding stays pending.
+
+To reproduce, install the fixture as `signed_native_probe`, bind TCP
+and UDP to the same loopback port, and use `sv_lan 0`, empty master
+settings, GTA V build 3889, and one slot. Provide the registration key
+using a temporary configuration outside the repository. Join with a
+signed-in test client, run `native_probe_ban name` and
+`native_probe_ban hash` from the server console, and wait for each
+`after-ban` marker. Disconnect and reconnect with the same client.
+[Normalized stock capture](../tests/fixtures/signed-native-local/stock.log).
 
 Install the [temporary ban fixture](../tests/fixtures/temporary-player-ban/temp_ban_probe)
 on a loopback-only legacy stock listener and set

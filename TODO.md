@@ -92,11 +92,15 @@ private Tebex FiveM test store to verify package loading and ownership.
 [Stock no-store behavior and prerequisites](docs/native-compatibility.md#tebex-backed-commerce-natives)
 
 `GetNumPlayerTokens` and `GetPlayerToken` require authenticated Cfx.re
-entitlement tokens. [Stock LAN observation](docs/native-compatibility.md#authenticated-player-tokens)
+entitlement tokens and session-scoped storage in Rust. The stock
+signed localhost probe observed a nonempty token list.
+[Stock observations](docs/native-compatibility.md#authenticated-player-tokens)
 
 `FlagServerAsPrivate` requires a stock comparison of the heartbeat privacy field and local status. Use an authorized listing session or a loopback receiver with default-ingress egress blocked. [Stock heartbeat prerequisite](docs/native-compatibility.md#server-listing-privacy)
 
-`TempBanPlayer` requires a signed test client to verify the ban and subsequent admission. [Stock LAN observation](docs/native-compatibility.md#unverified-listing-and-ban-effects)
+`TempBanPlayer` still needs a stock scenario that demonstrates actual ban
+enforcement. The signed localhost client remained connected and could
+rejoin after both call forms. [Stock observations](docs/native-compatibility.md#unverified-listing-and-ban-effects)
 
 `GetAllObjects` is tracked on the [object pool branch](https://github.com/Pandatean/FxServer-Rust/tree/codex/get-all-objects). Its active stock comparison is recorded in [WORKING.md](WORKING.md).
 

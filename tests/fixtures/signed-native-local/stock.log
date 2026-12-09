@@ -1,0 +1,11 @@
+SIGNED-PROBE|ready
+SIGNED-PROBE|connecting
+SIGNED-PROBE|tokens|count=6|hashCount=6|firstPresent=true|firstMatches=true|bounds=true|fivemIdentity=true
+SIGNED-PROBE|ban|name|boolean:false
+SIGNED-PROBE|after-ban|present=true
+SIGNED-PROBE|ban|hash|boolean:false
+SIGNED-PROBE|after-ban|present=true
+SIGNED-PROBE|dropped|probeReason=false
+SIGNED-PROBE|connecting
+SIGNED-PROBE|tokens|count=6|hashCount=6|firstPresent=true|firstMatches=true|bounds=true|fivemIdentity=true
+SIGNED-PROBE|dropped|probeReason=false
