@@ -74,14 +74,14 @@ async fn handle(State(state): State<ClientState>, request: Request) -> Response 
         .extensions()
         .get::<ConnectInfo<SocketAddr>>()
         .copied();
-    let local_session = state
-        .sessions
-        .as_ref()
-        .zip(peer)
-        .filter(|(_, ConnectInfo(peer))| {
-            peer.ip().to_canonical().is_loopback()
-                && !request.headers().contains_key(header::ORIGIN)
-        });
+    let local_session =
+        state
+            .sessions
+            .as_ref()
+            .zip(peer)
+            .filter(|(sessions, ConnectInfo(peer))| {
+                sessions.allows_peer(peer.ip()) && !request.headers().contains_key(header::ORIGIN)
+            });
     let admission_events = request
         .extensions()
         .get::<mpsc::Sender<IncomingEvent>>()
@@ -360,7 +360,8 @@ fn parse_connection(
 
     let state = StartupState::read(&client.startup);
     let onesync = client.onesync;
-    let mut identifiers = if state.convar(b"sv_lan") == Some(b"true") {
+    let mut identifiers = if !sessions.requires_ticket() && state.convar(b"sv_lan") == Some(b"true")
+    {
         Vec::new()
     } else {
         let ticket =
@@ -524,6 +525,90 @@ fn protocol(value: &str) -> i32 {
 mod tests {
     use super::*;
     use crate::config::ServerConfig;
+
+    #[tokio::test]
+    async fn private_game_checks_discovery_tickets_and_ip_bound_downloads() -> anyhow::Result<()> {
+        use crate::server::discovery::Discovery;
+
+        let vectors: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/audit-ticket.json"))?;
+        let peer: SocketAddr = "192.168.2.4:41234".parse()?;
+        let other: SocketAddr = "192.168.2.5:41234".parse()?;
+        let public: SocketAddr = "192.0.2.1:41234".parse()?;
+        let sessions = Sessions::default().with_private_game(true);
+        assert!(!Sessions::default().allows_peer(peer.ip()));
+        assert!(!sessions.allows_peer(public.ip()));
+        assert!(!sessions.allows_peer("::ffff:192.0.2.1".parse()?));
+        let discovery =
+            Discovery::new("Server", "", "", "1".into(), 1).with_sessions(Some(sessions.clone()));
+        let query = b"\xff\xff\xff\xffgetinfo test";
+        assert!(discovery.response(query, peer.ip()).is_some());
+        assert!(discovery.response(query, public.ip()).is_none());
+
+        let startup = StartupState::new(&ServerConfig::default());
+        StartupState::write(&startup).set_convar(b"sv_lan", b"true");
+        let state = ClientState {
+            verifier: ticket::Verifier::new("fixture".into(), vectors["key"].as_str().unwrap())
+                .map(Arc::new),
+            sessions: Some(sessions.clone()),
+            file_server: "http://192.168.2.1:30120/files".into(),
+            onesync: None,
+            custom_resources: watch::channel(Default::default()).1,
+            startup,
+        };
+        let request =
+            async |address: SocketAddr, body: String, origin: bool| -> anyhow::Result<Value> {
+                let mut request = Request::post("/client").extension(ConnectInfo(address));
+                if origin {
+                    request = request.header(header::ORIGIN, "http://example.test");
+                }
+                let response = handle(State(state.clone()), request.body(Body::from(body))?).await;
+                Ok(serde_json::from_slice(
+                    &to_bytes(response.into_body(), 8192).await?,
+                )?)
+            };
+        let init = "method=initConnect&protocol=12&guid=42&name=Fixture";
+        assert_eq!(
+            request(peer, init.into(), false).await?["error"],
+            "No authentication ticket was specified."
+        );
+        let signed = form_urlencoded::Serializer::new(init.to_owned())
+            .append_pair("cfxTicket2", vectors["linked"].as_str().unwrap())
+            .finish();
+        assert_eq!(
+            request(public, signed.clone(), false).await?["error"],
+            SESSION_UNAVAILABLE
+        );
+        assert_eq!(
+            request(peer, signed.clone(), true).await?["error"],
+            SESSION_UNAVAILABLE
+        );
+        let result = request(peer, signed, false).await?;
+        let token = result["token"].as_str().expect("signed private admission");
+        let download_for = async |address, origin| -> anyhow::Result<StatusCode> {
+            let mut request = Request::get("/").header(TOKEN_HEADER, token);
+            if origin {
+                request = request.header(header::ORIGIN, "http://example.test");
+            }
+            Ok(download(
+                State(state.clone()),
+                ConnectInfo(address),
+                Path(("rust_spawn".into(), "resource.rpf".into())),
+                request.body(Body::empty())?,
+            )
+            .await
+            .status())
+        };
+        assert_eq!(download_for(peer, false).await?, StatusCode::OK);
+        assert_eq!(download_for(peer, true).await?, StatusCode::FORBIDDEN);
+        assert_eq!(download_for(other, false).await?, StatusCode::FORBIDDEN);
+        let hash = crate::hash::rage_hash(token.bytes());
+        assert!(!sessions.allows_token_hash(hash, other));
+        assert!(sessions.allows_token_hash(hash, peer));
+        assert!(sessions.connect(other, "42", token).is_none());
+        assert!(sessions.connect(peer, "42", token).is_some());
+        Ok(())
+    }
 
     #[test]
     fn scores_only_recognized_verified_providers() {

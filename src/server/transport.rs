@@ -1608,6 +1608,9 @@ impl Socket for GameSocket {
             let Some((len, peer)) = self.receive_datagram()? else {
                 return Ok(None);
             };
+            if !self.sessions.allows_peer(peer.remote.ip()) {
+                continue;
+            }
             let packet = &self.incoming[..len];
             if let Some(voice) = self.sessions.voice()
                 && voice.datagram(&self.sockets, peer.endpoint, peer.remote, packet)

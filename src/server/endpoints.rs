@@ -39,6 +39,7 @@ impl PeerBlocks {
             tcp,
             startup,
             blocks: self.clone(),
+            sessions: None,
         }
     }
 
@@ -142,6 +143,14 @@ pub(super) struct FilteredTcp {
     tcp: TcpListener,
     startup: SharedStartupState,
     blocks: PeerBlocks,
+    sessions: Option<super::Sessions>,
+}
+
+impl FilteredTcp {
+    pub(super) fn with_sessions(mut self, sessions: Option<super::Sessions>) -> Self {
+        self.sessions = sessions;
+        self
+    }
 }
 
 impl Listener for FilteredTcp {
@@ -151,6 +160,13 @@ impl Listener for FilteredTcp {
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {
         loop {
             let (stream, peer) = Listener::accept(&mut self.tcp).await;
+            if self
+                .sessions
+                .as_ref()
+                .is_some_and(|sessions| !sessions.allows_peer(peer.ip()))
+            {
+                continue;
+            }
             if let Some(stream) = self.blocks.admit(stream, peer.ip(), &self.startup) {
                 return (stream, peer);
             }

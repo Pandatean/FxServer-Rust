@@ -508,6 +508,7 @@ pub(crate) struct ServerConfig {
     #[serde(skip)]
     profile_token: PlayersToken,
     pub(crate) local_game: bool,
+    pub(crate) private_game: bool,
     pub(crate) local_builtin_resources: bool,
     pub(crate) local_voice: bool,
     pub(crate) local_onesync: bool,
@@ -577,6 +578,7 @@ impl Default for ServerConfig {
             players_token: PlayersToken(None),
             profile_token: PlayersToken::default(),
             local_game: false,
+            private_game: false,
             local_builtin_resources: true,
             local_voice: false,
             local_onesync: false,
@@ -817,8 +819,25 @@ impl ServerConfig {
             !self.local_onesync || self.onesync_dictionary.is_some(),
             "local_onesync requires an onesync_dictionary path"
         );
+        if self.private_game {
+            ensure!(self.local_game, "private_game requires local_game");
+            ensure!(
+                !self.local_voice,
+                "private_game does not support local_voice"
+            );
+            ensure!(
+                !self.has_explicit_endpoints()
+                    && matches!(self.bind.ip(), IpAddr::V4(ip) if ip.is_private() || ip.is_loopback()),
+                "private_game requires one private IPv4 or loopback IPv4 bind without endpoint lists"
+            );
+            ensure!(
+                self.startup_convars()["sv_lan"] == "false",
+                "private_game requires sv_lan = 'false'"
+            );
+        }
         ensure!(
             !self.local_game
+                || self.private_game
                 || self
                     .tcp_endpoints
                     .iter()
@@ -994,6 +1013,47 @@ mod tests {
         assert_eq!(settings.latent_pending_limit(), usize::MAX);
         settings.set_convar(LATENT_UNLIMITED.as_bytes(), b"false");
         assert_eq!(settings.latent_pending_limit(), 254);
+        Ok(())
+    }
+
+    #[test]
+    fn private_game_requires_signed_mode_and_one_explicit_ipv4_bind() -> Result<()> {
+        let options = "local_game = true\nprivate_game = true\n";
+        for bind in [
+            "10.1.2.3",
+            "172.31.0.1",
+            "192.168.1.2",
+            "127.0.0.1",
+            "0.0.0.0",
+            "172.32.0.1",
+            "192.0.2.1",
+            "[::]",
+            "[fd00::1]",
+        ] {
+            let config: ServerConfig = toml::from_str(&format!(
+                "{options}bind = '{bind}:0'\n[convars]\nsv_lan = 'false'"
+            ))?;
+            assert_eq!(
+                config.validate().is_ok(),
+                matches!(
+                    bind,
+                    "10.1.2.3" | "172.31.0.1" | "192.168.1.2" | "127.0.0.1"
+                ),
+                "{bind}"
+            );
+        }
+        for invalid in [
+            "private_game = true",
+            "local_game = true\nbind = '10.1.2.3:0'",
+            "private_game = true\nlocal_game = true",
+            "private_game = true\nlocal_game = true\nlocal_voice = true\n[convars]\nsv_lan = 'false'",
+            "private_game = true\nlocal_game = true\ntcp_endpoints = ['0.0.0.0:0']\nudp_endpoints = ['127.0.0.1:0']\n[convars]\nsv_lan = 'false'",
+        ] {
+            assert!(
+                toml::from_str::<ServerConfig>(invalid)?.validate().is_err(),
+                "{invalid}"
+            );
+        }
         Ok(())
     }
 

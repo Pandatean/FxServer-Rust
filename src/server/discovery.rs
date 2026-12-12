@@ -129,7 +129,12 @@ impl Discovery {
 
     pub(super) fn response(&self, packet: &[u8], peer: IpAddr) -> Option<Vec<u8>> {
         let peer = peer.to_canonical();
-        if !peer.is_loopback() {
+        if !peer.is_loopback()
+            && !self
+                .sessions
+                .as_ref()
+                .is_some_and(|sessions| sessions.allows_peer(peer))
+        {
             return None;
         }
         let packet = packet.strip_prefix(OOB_PREFIX)?;

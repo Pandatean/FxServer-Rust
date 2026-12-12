@@ -15,6 +15,7 @@ const CONNECTED_TIMEOUT: Duration = Duration::from_secs(45);
 #[derive(Clone)]
 pub(crate) struct Sessions {
     capacity: u16,
+    private_game: bool,
     entries: Arc<Mutex<Registry>>,
     voice: Option<Voice>,
 }
@@ -158,6 +159,7 @@ impl Sessions {
     pub(super) fn new(capacity: u16) -> Self {
         Self {
             capacity,
+            private_game: false,
             entries: Arc::new(Mutex::new(Registry {
                 slots: std::iter::repeat_with(|| None)
                     .take(usize::from(capacity))
@@ -173,6 +175,20 @@ impl Sessions {
             })),
             voice: None,
         }
+    }
+
+    pub(super) fn with_private_game(mut self, enabled: bool) -> Self {
+        self.private_game = enabled;
+        self
+    }
+
+    pub(super) fn allows_peer(&self, ip: IpAddr) -> bool {
+        let ip = ip.to_canonical();
+        ip.is_loopback() || (self.private_game && matches!(ip, IpAddr::V4(ip) if ip.is_private()))
+    }
+
+    pub(super) fn requires_ticket(&self) -> bool {
+        self.private_game
     }
 
     pub(super) fn with_voice(mut self, voice: Option<Voice>) -> Self {
@@ -222,6 +238,10 @@ impl Sessions {
         name: String,
         identifiers: Arc<[String]>,
     ) -> Result<ConnectingPlayerGuard, &'static str> {
+        let ip = ip.to_canonical();
+        if !self.allows_peer(ip) {
+            return Err("Game sessions are unavailable from this address.");
+        }
         let mut entries = self.live_entries();
         if entries.connecting.values().any(|entry| entry.guid == guid) {
             return Err("A client with this GUID already has a session.");
@@ -283,8 +303,8 @@ impl Sessions {
         reservation: Option<&ConnectingPlayerGuard>,
     ) -> Result<String, &'static str> {
         let ip = ip.to_canonical();
-        if !ip.is_loopback() {
-            return Err("Local game sessions are restricted to loopback.");
+        if !self.allows_peer(ip) {
+            return Err("Game sessions are unavailable from this address.");
         }
 
         let mut entries = self.live_entries();

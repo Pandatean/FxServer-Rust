@@ -88,9 +88,11 @@ pub(super) async fn run(config: &ServerConfig) -> Result<()> {
         .then(voice::tls)
         .transpose()?
         .map(|(acceptor, _)| acceptor);
-    let sessions = config
-        .local_game
-        .then(|| Sessions::new(config.max_clients()).with_voice(voice.clone()));
+    let sessions = config.local_game.then(|| {
+        Sessions::new(config.max_clients())
+            .with_private_game(config.private_game)
+            .with_voice(voice.clone())
+    });
     let (incoming, mut client_events) = mpsc::channel(INCOMING_EVENT_CAPACITY);
     let (server_events, outgoing) = mpsc::channel(64);
     let game_events = sessions.as_ref().map(|_| script_events::GameEvents {
@@ -177,7 +179,9 @@ pub(super) async fn run(config: &ServerConfig) -> Result<()> {
                 "FxServer-Rust HTTP status listening on http://{address} ({} resources discovered)",
                 catalog.names().count()
             );
-            let listener = peer_blocks.listener(listener, state.clone());
+            let listener = peer_blocks
+                .listener(listener, state.clone())
+                .with_sessions(sessions.clone());
             let app = app.clone().layer(axum::Extension(address));
             let graceful = shutdown.subscribe();
             let voice = voice.clone().zip(voice_tls.clone()).zip(sessions.clone());

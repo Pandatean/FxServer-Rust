@@ -1655,6 +1655,15 @@ fn registers_streamed_assets_through_named_and_hash_natives() -> Result<()> {
 
 #[test]
 fn verifies_signed_admission_before_publishing_provider_identifiers() -> Result<()> {
+    verify_signed_admission(false)
+}
+
+#[test]
+fn private_game_verifies_signed_admission_and_serves_packages_on_loopback() -> Result<()> {
+    verify_signed_admission(true)
+}
+
+fn verify_signed_admission(private_game: bool) -> Result<()> {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
 
     let vectors: Value = serde_json::from_str(include_str!("fixtures/audit-ticket.json"))?;
@@ -1671,7 +1680,9 @@ fn verifies_signed_admission_before_publishing_provider_identifiers() -> Result<
     )?;
     fs::write(
         directory.path().join("server.toml"),
-        "bind = '127.0.0.1:0'\nlocal_game = true\nstart_resources = ['audit_identity']\n[convars]\nsv_lan = 'false'\nsv_authMaxVariance = '1'\nsv_enforceSteamAuth = 'true'\n",
+        format!(
+            "bind = '127.0.0.1:0'\nlocal_game = true\nprivate_game = {private_game}\nstart_resources = ['audit_identity']\n[convars]\nsv_lan = 'false'\nsv_authMaxVariance = '1'\nsv_enforceSteamAuth = 'true'\n"
+        ),
     )?;
     let log_path = directory.path().join("stdout.log");
     let log = File::create(&log_path)?;
@@ -1732,6 +1743,31 @@ fn verifies_signed_admission_before_publishing_provider_identifiers() -> Result<
     );
     let result = connect(42, linked)?;
     assert!(result["token"].is_string(), "{:?}", result["error"]);
+    let header = format!(
+        "X-CitizenFX-Token: {}\r\n",
+        result["token"].as_str().unwrap()
+    );
+    let (_, configuration) = request_http(
+        address,
+        "POST",
+        "/client",
+        &header,
+        "method=getConfiguration",
+    )?;
+    let configuration: Value = serde_json::from_slice(&configuration)?;
+    assert_eq!(
+        configuration["fileServer"],
+        format!("http://{address}/files")
+    );
+    let (status, archive) = request_http(
+        address,
+        "GET",
+        "/files/rust_spawn/resource.rpf",
+        &header,
+        "",
+    )?;
+    assert_eq!(status, 200);
+    assert!(archive.starts_with(b"RPF2"));
     assert_eq!(
         result["handover"]["audit"],
         serde_json::json!({"license":true, "steam":true, "ip":true, "count":3})

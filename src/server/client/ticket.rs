@@ -31,9 +31,11 @@ struct Claims {
 impl Verifier {
     pub(super) fn configured() -> Option<Self> {
         let server = std::env::var("CFX_SERVER_ID").ok()?;
-        let key = STANDARD
-            .decode(std::env::var("CFX_TICKET_PUBLIC_KEY").ok()?)
-            .ok()?;
+        Self::new(server, &std::env::var("CFX_TICKET_PUBLIC_KEY").ok()?)
+    }
+
+    pub(super) fn new(server: String, encoded_key: &str) -> Option<Self> {
+        let key = STANDARD.decode(encoded_key).ok()?;
         if server.trim().is_empty() || key.is_empty() {
             return None;
         }
